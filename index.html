@@ -77,8 +77,8 @@
             <section class="section-block">
               <div class="section-heading"><div><h2>Grandezas monitoradas</h2><p>Última amostra recebida em <span id="last-update">—</span></p></div></div>
               <div class="metric-grid metric-grid-4">
-                <article class="metric-card"><div class="metric-top"><span class="metric-icon blue">∿</span><span class="metric-label">Tensão estimada na carga</span></div><strong id="load-voltage" class="metric-value">— <small>V RMS</small></strong><div class="metric-foot">Calculada a partir do ângulo α</div></article>
-                <article class="metric-card"><div class="metric-top"><span class="metric-icon green">ϟ</span><span class="metric-label">Corrente na carga</span></div><strong id="load-current" class="metric-value">— <small>A RMS</small></strong><div class="metric-foot">Valor recebido do Firebase</div></article>
+                <article class="metric-card"><div class="metric-top"><span class="metric-icon blue">∿</span><span id="voltage-metric-label" class="metric-label">Tensão estimada na carga</span></div><strong id="load-voltage" class="metric-value">— <small>V RMS</small></strong><div id="voltage-metric-foot" class="metric-foot">Calculada a partir do ângulo α</div></article>
+                <article class="metric-card"><div class="metric-top"><span class="metric-icon green">ϟ</span><span class="metric-label">Corrente na carga</span></div><strong id="load-current" class="metric-value">— <small>A</small></strong><div class="metric-foot">Valor recebido do Firebase</div></article>
                 <article class="metric-card"><div class="metric-top"><span class="metric-icon orange">◉</span><span class="metric-label">Potência reportada</span></div><strong id="reported-power" class="metric-value">— <small></small></strong><div class="metric-foot">Valor do campo <code>potencia</code></div></article>
                 <article class="metric-card"><div class="metric-top"><span class="metric-icon violet">φ</span><span class="metric-label">Fator de potência estimado</span></div><strong id="power-factor" class="metric-value">— <small></small></strong><div class="metric-foot">Modelo de carga resistiva</div></article>
               </div>
@@ -89,21 +89,12 @@
             </section>
 
             <section class="section-block">
-              <div class="section-heading"><div><h2>Osciloscópio · ciclo de 60 Hz</h2><p>Ondas com animação contínua; α e corrente atualizados em tempo real pelo Firebase.</p></div><span class="estimate-tag">MODELO ESTIMADO</span></div>
+              <div class="section-heading"><div><h2>Medições da planta em tempo real</h2><p>Cada ponto é um registro recebido do Firebase: tempo no eixo X, grandeza elétrica no eixo Y.</p></div><span class="estimate-tag">PONTO A PONTO · ÚLTIMAS 60</span></div>
               <div class="charts-grid">
-                <article class="chart-card"><div class="chart-heading"><div><h3>Tensão na carga</h3><span>V · corte estimado por α</span></div><strong id="scope-voltage-value">— V RMS</strong></div><canvas id="scope-voltage-chart" aria-label="Forma de onda estimada da tensão cortada pelo ângulo de disparo"></canvas><div class="chart-legend"><span><i class="legend-blue"></i>Tensão estimada</span><span>α <b id="scope-alpha">—°</b></span></div></article>
-                <article class="chart-card"><div class="chart-heading"><div><h3>Corrente na carga</h3><span>A · senoide estimada pelo RMS</span></div><strong id="scope-current-value">— A RMS</strong></div><canvas id="scope-current-chart" aria-label="Forma de onda senoidal estimada da corrente na carga"></canvas><div class="chart-legend"><span><i class="legend-green"></i>Corrente estimada</span><span>60 Hz <b>·</b> 50 ms</span></div></article>
+                <article class="chart-card"><div class="chart-heading"><div><h3>Tensão na carga</h3><span id="voltage-chart-source">V RMS · estimada por α</span></div><strong id="wave-voltage-value">— V RMS</strong></div><canvas id="voltage-chart" aria-label="Gráfico ponto a ponto de tensão por tempo"></canvas><div class="chart-legend"><span><i class="legend-blue"></i>Tensão · V</span><span>Tempo · <b>t (ms)</b></span></div></article>
+                <article class="chart-card"><div class="chart-heading"><div><h3>Corrente na carga</h3><span>A · recebida do Firebase</span></div><strong id="wave-current-value">— A</strong></div><canvas id="current-chart" aria-label="Gráfico ponto a ponto de corrente por tempo"></canvas><div class="chart-legend"><span><i class="legend-green"></i>Corrente · A</span><span>Tempo · <b>t (ms)</b></span></div></article>
               </div>
-              <p class="model-note">Estas ondas não são capturadas pelo LabVIEW nem recebidas do Firebase: são uma representação estimada. A onda real do motor exige enviar ao Firebase as amostras sincronizadas de tensão e corrente, não apenas os valores RMS.</p>
-            </section>
-
-            <section class="section-block">
-              <div class="section-heading"><div><h2>Tendência em tempo real</h2><p>As curvas avançam conforme novas leituras chegam do Firebase.</p></div><span class="estimate-tag">ÚLTIMAS 60 LEITURAS</span></div>
-              <div class="charts-grid">
-                <article class="chart-card"><div class="chart-heading"><div><h3>Tensão na carga</h3><span>V RMS · estimada por α</span></div><strong id="wave-voltage-value">— V RMS</strong></div><canvas id="voltage-chart" aria-label="Tendência em tempo real da tensão estimada na carga"></canvas><div class="chart-legend"><span><i class="legend-blue"></i>Tensão estimada</span><span>Mais antiga <b>→</b> recente</span></div></article>
-                <article class="chart-card"><div class="chart-heading"><div><h3>Corrente na carga</h3><span>A RMS · recebida do Firebase</span></div><strong id="wave-current-value">— A RMS</strong></div><canvas id="current-chart" aria-label="Tendência em tempo real da corrente recebida na carga"></canvas><div class="chart-legend"><span><i class="legend-green"></i>Corrente medida</span><span>Mais antiga <b>→</b> recente</span></div></article>
-              </div>
-              <p class="model-note">A tensão é estimada pelo ângulo α e pela tensão nominal selecionada. A corrente segue o valor recebido no Firebase. As curvas mostram a evolução entre leituras, não a forma de onda instantânea de 60 Hz. O FP permanece estimado para carga resistiva; para medições reais do motor, envie amostras sincronizadas e potência ativa em watts.</p>
+              <p class="model-note">O eixo X usa o timestamp <code>t</code> de cada registro. Se o JSON incluir <code>tensao</code>, o gráfico usa essa tensão; caso contrário, estima a tensão RMS pelo ângulo α. A corrente vem do campo <code>corrente</code>. Com um envio por segundo, cada ponto representa um segundo; para reconstruir a onda de 60 Hz, envie amostras sincronizadas em alta frequência.</p>
             </section>
           </section>
 
@@ -116,11 +107,11 @@
             <div class="history-card">
               <div class="table-scroll">
                 <table>
-                  <thead><tr><th>Data e hora</th><th>Potência</th><th>Ângulo α</th><th>Corrente</th><th>Atraso</th><th>V carga*</th><th>FP*</th><th>ID do registro</th></tr></thead>
+                  <thead><tr><th>Data e hora</th><th>Potência</th><th>Ângulo α</th><th>Corrente</th><th>Atraso</th><th>V carga</th><th>FP*</th><th>ID do registro</th></tr></thead>
                   <tbody id="history-body"><tr><td class="empty-row" colspan="8">Aguardando dados...</td></tr></tbody>
                 </table>
               </div>
-              <p class="table-footnote">* Valores estimados usando a tensão nominal selecionada e um modelo resistivo.</p>
+              <p class="table-footnote">A tensão é medida quando o payload inclui <code>tensao</code>; caso contrário, é estimada pelo ângulo α. O fator de potência é estimado.</p>
             </div>
           </section>
           <footer class="app-footer">Supervisório · Laboratório de Instrumentação <span>Dados recebidos via Firebase Realtime Database</span></footer>

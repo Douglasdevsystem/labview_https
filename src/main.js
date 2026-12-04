@@ -11,15 +11,8 @@ const dataMessage = $('#data-message');
 const historyBody = $('#history-body');
 const state = { records: [], mainsVoltage: 220, unsubscribe: null };
 const MAX_TREND_POINTS = 60;
-const SCOPE_FREQUENCY_HZ = 60;
-const SCOPE_DURATION_MS = 50;
-const SCOPE_SCROLL_CYCLES_PER_SECOND = 0.8;
-let scopeAnimationFrame = null;
-let lastScopeFrameTime = null;
-let scopePhase = 0;
 
 function showLogin() {
-  stopScopeAnimation();
   appShell.hidden = true;
   loginScreen.hidden = false;
 }
@@ -28,7 +21,6 @@ function showDashboard() {
   loginScreen.hidden = true;
   appShell.hidden = false;
   startFirebaseListener();
-  startScopeAnimation();
 }
 
 async function checkSession() {
@@ -88,13 +80,7 @@ document.querySelectorAll('.nav-link').forEach((button) => {
     $('#dashboard-view').hidden = view !== 'dashboard';
     $('#history-view').hidden = view !== 'history';
     $('#breadcrumb-current').textContent = view === 'history' ? 'Histórico' : 'Visão geral';
-    if (view === 'dashboard') {
-      startScopeAnimation();
-      drawScopeCharts();
-      drawTrendCharts();
-    } else {
-      stopScopeAnimation();
-    }
+    if (view === 'dashboard') drawTrendCharts();
   });
 });
 
@@ -131,6 +117,7 @@ function startFirebaseListener() {
         dataMessage.hidden = false;
         dataMessage.classList.add('notice-neutral');
         historyBody.innerHTML = '<tr><td class="empty-row" colspan="8">Nenhuma medição encontrada no Firebase.</td></tr>';
+        drawTrendCharts();
       }
     },
     (error) => {
@@ -150,6 +137,7 @@ function normalizeRecord(id, raw) {
   };
   const alpha = numeric('alfa');
   const current = numeric('corrente');
+  const voltage = numeric('tensao');
   const power = numeric('potencia');
   const delay = numeric('atraso');
   const time = numeric('t');
@@ -157,7 +145,8 @@ function normalizeRecord(id, raw) {
   return {
     id,
     alpha: alpha === null ? null : Math.max(0, Math.min(180, alpha)),
-    current: current === null ? null : Math.max(0, current),
+    current,
+    voltage,
     power,
     delay,
     timestamp: time === null ? 0 : (time < 1e12 ? time * 1000 : time),
@@ -169,7 +158,8 @@ function getEstimates(record) {
   const powerFraction = Math.max(0, Math.min(1, 1 - alphaRadians / Math.PI + Math.sin(2 * alphaRadians) / (2 * Math.PI)));
   return {
     powerFraction,
-    loadVoltage: state.mainsVoltage * Math.sqrt(powerFraction),
+    loadVoltage: record.voltage ?? state.mainsVoltage * Math.sqrt(powerFraction),
+    voltageIsEstimated: record.voltage === null,
     powerFactor: Math.sqrt(powerFraction),
   };
 }
@@ -187,127 +177,21 @@ function formatTime(timestamp, includeDate = true) {
 
 function renderMeasurements(record) {
   const estimate = getEstimates(record);
+  const voltageSource = estimate.voltageIsEstimated;
   $('#network-current').innerHTML = `${formatNumber(record.current)} <small>A</small>`;
-  $('#load-current').innerHTML = `${formatNumber(record.current)} <small>A RMS</small>`;
-  $('#load-voltage').innerHTML = `${formatNumber(estimate.loadVoltage, 1)} <small>V RMS</small>`;
+  $('#load-current').innerHTML = `${formatNumber(record.current)} <small>A</small>`;
+  $('#load-voltage').innerHTML = `${formatNumber(estimate.loadVoltage, 1)} <small>${voltageSource ? 'V RMS' : 'V'}</small>`;
+  $('#voltage-metric-label').textContent = voltageSource ? 'Tensão estimada na carga' : 'Tensão medida na carga';
+  $('#voltage-metric-foot').textContent = voltageSource ? 'Calculada a partir do ângulo α' : 'Valor recebido do Firebase';
+  $('#voltage-chart-source').textContent = voltageSource ? 'V RMS · estimada por α' : 'V · recebida do Firebase';
   $('#reported-power').innerHTML = `${formatNumber(record.power, 1)} <small></small>`;
   $('#power-factor').innerHTML = `${formatNumber(estimate.powerFactor, 3)} <small></small>`;
   $('#firing-angle').innerHTML = `${formatNumber(record.alpha, 1)} <small>°</small>`;
   $('#firing-delay').innerHTML = `${formatNumber(record.delay, 0)} <small>µs</small>`;
   $('#last-update').textContent = formatTime(record.timestamp);
-  $('#wave-voltage-value').textContent = `${formatNumber(estimate.loadVoltage, 1)} V RMS`;
-  $('#wave-current-value').textContent = `${formatNumber(record.current)} A RMS`;
-  $('#scope-voltage-value').textContent = `${formatNumber(estimate.loadVoltage, 1)} V RMS`;
-  $('#scope-current-value').textContent = `${formatNumber(record.current)} A RMS`;
-  $('#scope-alpha').textContent = `${formatNumber(record.alpha, 1)}°`;
-  startScopeAnimation();
-  drawScopeCharts(record, scopePhase);
+  $('#wave-voltage-value').textContent = `${formatNumber(estimate.loadVoltage, 1)} ${voltageSource ? 'V RMS' : 'V'}`;
+  $('#wave-current-value').textContent = `${formatNumber(record.current)} A`;
   drawTrendCharts();
-}
-
-function animateScope(timestamp) {
-  if ($('#dashboard-view').hidden || !state.records.length) {
-    scopeAnimationFrame = null;
-    lastScopeFrameTime = null;
-    return;
-  }
-  if (lastScopeFrameTime !== null) {
-    const elapsedSeconds = (timestamp - lastScopeFrameTime) / 1000;
-    scopePhase = (scopePhase + elapsedSeconds * SCOPE_SCROLL_CYCLES_PER_SECOND * Math.PI * 2) % (Math.PI * 2);
-  }
-  lastScopeFrameTime = timestamp;
-  drawScopeCharts(state.records[0], scopePhase);
-  scopeAnimationFrame = requestAnimationFrame(animateScope);
-}
-
-function startScopeAnimation() {
-  if (scopeAnimationFrame === null) {
-    lastScopeFrameTime = null;
-    scopeAnimationFrame = requestAnimationFrame(animateScope);
-  }
-}
-
-function stopScopeAnimation() {
-  if (scopeAnimationFrame !== null) cancelAnimationFrame(scopeAnimationFrame);
-  scopeAnimationFrame = null;
-  lastScopeFrameTime = null;
-}
-
-function drawScopeCharts(record = state.records[0], phaseOffset = scopePhase) {
-  if (!record || $('#dashboard-view').hidden) return;
-  const voltagePeak = state.mainsVoltage * Math.SQRT2;
-  const currentPeak = record.current === null ? null : record.current * Math.SQRT2;
-  const alphaRadians = (record.alpha ?? 0) * Math.PI / 180;
-  drawScope($('#scope-voltage-chart'), voltagePeak, '--blue', (phase) => {
-    const phaseInHalfCycle = phase % Math.PI;
-    return phaseInHalfCycle >= alphaRadians ? voltagePeak * Math.sin(phase) : 0;
-  }, phaseOffset);
-  if (currentPeak !== null) {
-    drawScope($('#scope-current-chart'), currentPeak, '--green', (phase) => currentPeak * Math.sin(phase), phaseOffset);
-  }
-}
-
-function drawScope(canvas, peak, colorVariable, sampleAtPhase, phaseOffset) {
-  const rect = canvas.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-  const dpr = window.devicePixelRatio || 1;
-  const pixelWidth = Math.round(rect.width * dpr);
-  const pixelHeight = Math.round(rect.height * dpr);
-  if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
-  if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const width = rect.width;
-  const height = rect.height;
-  const pad = { left: 44, right: 12, top: 12, bottom: 26 };
-  const plotWidth = width - pad.left - pad.right;
-  const plotHeight = height - pad.top - pad.bottom;
-  const color = getComputedStyle(document.documentElement).getPropertyValue(colorVariable).trim();
-  const muted = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
-  ctx.clearRect(0, 0, width, height);
-  ctx.font = '10px system-ui, sans-serif';
-
-  const zeroY = pad.top + plotHeight / 2;
-  ctx.strokeStyle = muted;
-  ctx.lineWidth = 1;
-  ctx.globalAlpha = 0.65;
-  ctx.beginPath();
-  ctx.moveTo(pad.left, zeroY);
-  ctx.lineTo(width - pad.right, zeroY);
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = muted;
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('0', pad.left - 6, zeroY);
-
-  for (let time = 0; time <= SCOPE_DURATION_MS; time += 10) {
-    const x = pad.left + (time / SCOPE_DURATION_MS) * plotWidth;
-    ctx.fillStyle = muted;
-    ctx.textAlign = time === SCOPE_DURATION_MS ? 'right' : time === 0 ? 'left' : 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillText(String(time), x, pad.top + plotHeight + 5);
-  }
-
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  const samples = 500;
-  for (let index = 0; index <= samples; index += 1) {
-    const timeMs = (index / samples) * SCOPE_DURATION_MS;
-    const phase = 2 * Math.PI * SCOPE_FREQUENCY_HZ * (timeMs / 1000) + phaseOffset;
-    const value = sampleAtPhase(phase);
-    const x = pad.left + (index / samples) * plotWidth;
-    const y = pad.top + plotHeight * (0.5 - (value / Math.max(peak, 0.001)) * 0.48);
-    if (index === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.stroke();
-  ctx.fillStyle = muted;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'bottom';
-  ctx.fillText('Tempo (ms)', pad.left + plotWidth / 2, height);
 }
 
 function drawTrendCharts() {
@@ -327,69 +211,86 @@ function drawTrend(canvas, records, getValue, colorVariable, unit) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const width = rect.width;
   const height = rect.height;
-  const pad = { left: 36, right: 12, top: 12, bottom: 24 };
+  const pad = { left: 48, right: 12, top: 18, bottom: 30 };
   const plotWidth = width - pad.left - pad.right;
   const plotHeight = height - pad.top - pad.bottom;
   const color = getComputedStyle(document.documentElement).getPropertyValue(colorVariable).trim();
   const muted = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
-  const grid = getComputedStyle(document.documentElement).getPropertyValue('--grid').trim();
   const points = records
     .map((record) => ({ record, value: getValue(record) }))
     .filter((point) => point.value !== null && Number.isFinite(point.value));
   ctx.clearRect(0, 0, width, height);
   ctx.font = '11px system-ui, sans-serif';
-  ctx.strokeStyle = grid;
-  ctx.fillStyle = muted;
-  ctx.lineWidth = 1;
-  for (let i = 0; i <= 4; i += 1) {
-    const y = pad.top + (plotHeight * i) / 4;
-    ctx.beginPath();
-    ctx.moveTo(pad.left, y);
-    ctx.lineTo(width - pad.right, y);
-    ctx.stroke();
-  }
   if (!points.length) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('Aguardando leituras...', width / 2, height / 2);
     return;
   }
-  let min = Math.min(...points.map((point) => point.value));
-  let max = Math.max(...points.map((point) => point.value));
-  const padding = max === min ? Math.max(Math.abs(max) * 0.05, 0.5) : (max - min) * 0.15;
-  min -= padding;
-  max += padding;
+  const observedMin = Math.min(...points.map((point) => point.value));
+  const observedMax = Math.max(...points.map((point) => point.value));
+  const maxMagnitude = Math.max(Math.abs(observedMin), Math.abs(observedMax));
+  const min = observedMin < 0 ? -maxMagnitude * 1.1 : 0;
+  const max = observedMin < 0 ? maxMagnitude * 1.1 : observedMax * 1.1 || 1;
+  const firstTime = points[0].record.timestamp;
+  const lastTime = points[points.length - 1].record.timestamp;
+  const timeRange = lastTime - firstTime;
   const yAt = (value) => pad.top + (1 - (value - min) / (max - min)) * plotHeight;
-  const xAt = (index) => pad.left + (points.length < 2 ? plotWidth : (index / (points.length - 1)) * plotWidth);
+  const xAt = (point) => pad.left + (timeRange > 0
+    ? ((point.record.timestamp - firstTime) / timeRange) * plotWidth
+    : (points.indexOf(point) / Math.max(points.length - 1, 1)) * plotWidth);
   ctx.textAlign = 'right';
   ctx.textBaseline = 'top';
-  ctx.fillText(formatNumber(max, 1), pad.left - 5, pad.top);
+  const axisDigits = Math.abs(max) < 10 ? 2 : 1;
+  ctx.fillText(formatNumber(max, axisDigits), pad.left - 5, pad.top + 10);
   ctx.textBaseline = 'bottom';
-  ctx.fillText(formatNumber(min, 1), pad.left - 5, pad.top + plotHeight);
+  ctx.fillText(formatNumber(min, axisDigits), pad.left - 5, pad.top + plotHeight);
+  ctx.strokeStyle = muted;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad.left, yAt(0));
+  ctx.lineTo(width - pad.right, yAt(0));
+  ctx.stroke();
+  ctx.textBaseline = 'middle';
+  ctx.fillText('0', pad.left - 5, yAt(0));
   ctx.strokeStyle = color;
   ctx.lineWidth = 2.2;
   ctx.lineJoin = 'round';
   ctx.beginPath();
-  points.forEach((point, index) => {
-    const x = xAt(index);
+  points.forEach((point) => {
+    const x = xAt(point);
     const y = yAt(point.value);
-    if (index === 0) ctx.moveTo(x, y);
+    if (point === points[0]) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   });
   ctx.stroke();
   ctx.fillStyle = color;
-  points.forEach((point, index) => {
+  points.forEach((point) => {
     ctx.beginPath();
-    ctx.arc(xAt(index), yAt(point.value), index === points.length - 1 ? 3.5 : 1.8, 0, Math.PI * 2);
+    ctx.arc(xAt(point), yAt(point.value), point === points[points.length - 1] ? 3.5 : 2, 0, Math.PI * 2);
     ctx.fill();
   });
-  const latest = points[points.length - 1];
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'bottom';
   ctx.fillStyle = muted;
-  ctx.fillText(formatTime(points[0].record.timestamp, false), pad.left, height - 2);
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillText(formatAxisTime(firstTime), pad.left, pad.top + plotHeight + 5);
+  ctx.textAlign = 'center';
+  ctx.fillText(formatAxisTime(firstTime + timeRange / 2), pad.left + plotWidth / 2, pad.top + plotHeight + 5);
   ctx.textAlign = 'right';
-  ctx.fillText(`${formatTime(latest.record.timestamp, false)} · ${formatNumber(latest.value, 1)} ${unit}`, width - pad.right, height - 2);
+  ctx.fillText(formatAxisTime(lastTime), width - pad.right, pad.top + plotHeight + 5);
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(unit, pad.left - 5, pad.top);
+}
+
+function formatAxisTime(timestamp) {
+  if (!timestamp) return '—';
+  return new Date(timestamp).toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    fractionalSecondDigits: 3,
+  });
 }
 
 function renderHistory() {
@@ -419,7 +320,7 @@ function escapeHtml(value) {
 }
 
 $('#download-csv').addEventListener('click', () => {
-  const headers = ['id', 't', 'potencia', 'alfa', 'corrente', 'atraso', 'tensao_carga_estimada', 'fp_estimado'];
+  const headers = ['id', 't', 'potencia', 'alfa', 'corrente', 'atraso', 'tensao_carga', 'fp_estimado'];
   const lines = state.records.map((record) => {
     const estimate = getEstimates(record);
     return [
@@ -440,14 +341,8 @@ function csvCell(value) {
   return `"${String(value).replace(/"/g, '""')}"`;
 }
 
-const resizeObserver = new ResizeObserver(() => {
-  drawScopeCharts();
-  drawTrendCharts();
-});
+const resizeObserver = new ResizeObserver(drawTrendCharts);
 document.querySelectorAll('.chart-card canvas').forEach((canvas) => resizeObserver.observe(canvas));
-$('#dashboard-view').addEventListener('transitionend', () => {
-  drawScopeCharts(state.records[0], scopePhase);
-  drawTrendCharts();
-});
+$('#dashboard-view').addEventListener('transitionend', drawTrendCharts);
 
 checkSession();

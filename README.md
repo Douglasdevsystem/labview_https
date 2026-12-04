@@ -38,7 +38,7 @@ O painel assina `/dados` no Realtime Database e espera registros com esta forma:
 
 O timestamp `t` deve estar em milissegundos (o sentinel `{".sv":"timestamp"}` do Firebase é resolvido automaticamente). O listener mantém a tabela histórica sincronizada e o botão de exportação baixa todos os registros atualmente carregados em CSV.
 
-A tensão nominal da rede pode ser selecionada entre 127 V e 220 V. O painel mostra a tendência das últimas 60 leituras recebidas em tempo real e um osciloscópio ilustrativo de 60 Hz com rolagem visual contínua. O ângulo `alfa` e a corrente atualizam a estimativa ao receber cada novo registro. A onda de tensão e o fator de potência são **estimativas de um modelo resistivo**; a onda de corrente é uma senoide aproximada pela corrente RMS recebida. O payload atual não contém amostras instantâneas: para formas de onda reais do motor, inclua amostras de tensão/corrente sincronizadas e potência ativa em watts no Firebase.
+A tensão nominal da rede pode ser selecionada entre 127 V e 220 V. Os gráficos ligam ponto a ponto os registros recebidos em tempo real: o timestamp `t` determina o eixo X, e tensão/corrente determinam o eixo Y. Se o payload incluir `tensao`, o painel plota esse valor; caso contrário, estima a tensão RMS pelo ângulo `alfa`. A corrente é lida diretamente de `corrente`. O formato atual gera um ponto por registro (cerca de um por segundo); para reconstruir a onda de 60 Hz, envie amostras sincronizadas de tensão e corrente em alta frequência.
 
 ## Segurança
 
