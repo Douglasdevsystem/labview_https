@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#10151d" />
+    <title>Supervisório · Laboratório</title>
+  </head>
+  <body>
+    <div id="app">
+      <section id="login-screen" class="login-screen">
+        <form id="login-form" class="login-card">
+          <div class="brand-mark">L</div>
+          <p class="eyebrow">LABORATÓRIO DE INSTRUMENTAÇÃO</p>
+          <h1>Supervisório</h1>
+          <p class="login-copy">Entre para acompanhar os dados do motor em tempo real.</p>
+          <label for="username">Login</label>
+          <input id="username" name="username" autocomplete="username" required />
+          <label for="password">Senha</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required />
+          <p id="login-error" class="form-error" role="alert" hidden></p>
+          <button class="button button-primary login-submit" type="submit">Entrar no sistema</button>
+          <p class="login-footer">Acesso restrito · Monitoramento Firebase</p>
+        </form>
+      </section>
+
+      <div id="dashboard-shell" class="app-shell" hidden>
+        <aside class="sidebar">
+          <a class="brand" href="#" aria-label="Supervisório, início">
+            <span class="brand-mark">L</span>
+            <span><strong>LAB</strong><small>SUPERVISÓRIO</small></span>
+          </a>
+          <p class="nav-caption">MONITORAMENTO</p>
+          <nav aria-label="Navegação principal">
+            <button class="nav-link active" data-view="dashboard"><span class="nav-icon">⌂</span>Visão geral</button>
+            <button class="nav-link" data-view="history"><span class="nav-icon">◷</span>Histórico</button>
+          </nav>
+          <div class="sidebar-bottom">
+            <div class="connection-card">
+              <span id="connection-dot" class="connection-dot"></span>
+              <div><strong id="connection-label">Conectando</strong><small>Firebase Realtime DB</small></div>
+            </div>
+            <button id="logout-button" class="logout-button">↪ <span>Sair da conta</span></button>
+          </div>
+        </aside>
+
+        <main class="main-content">
+          <header class="topbar">
+            <div class="breadcrumbs">Laboratório <span>/</span> <strong id="breadcrumb-current">Visão geral</strong></div>
+            <div class="topbar-right">
+              <span class="live-pill"><i></i> TEMPO REAL</span>
+              <span class="user-chip"><span class="avatar">Z</span><strong>zerorec</strong></span>
+            </div>
+          </header>
+
+          <section id="dashboard-view" class="view">
+            <div class="page-heading">
+              <div><p class="eyebrow">CENTRAL DE OPERAÇÃO</p><h1>Visão geral</h1><p class="page-subtitle">Acompanhamento do motor e da alimentação elétrica.</p></div>
+              <label class="voltage-select">Tensão nominal da rede
+                <select id="mains-voltage" aria-label="Tensão nominal da rede">
+                  <option value="127">127 V</option>
+                  <option value="220" selected>220 V</option>
+                </select>
+              </label>
+            </div>
+
+            <div id="data-message" class="notice" role="status">Aguardando primeira leitura do Firebase...</div>
+
+            <section class="section-block">
+              <div class="section-heading"><div><h2>Rede elétrica</h2><p>Alimentação e corrente reportada pelo microcontrolador</p></div><span class="section-tag">60 Hz · nominal configurável</span></div>
+              <div class="metric-grid metric-grid-2">
+                <article class="metric-card"><div class="metric-top"><span class="metric-icon blue">⌁</span><span class="metric-label">Tensão da rede</span></div><strong id="network-voltage" class="metric-value">220 <small>V</small></strong><div class="metric-foot">Valor nominal configurado</div></article>
+                <article class="metric-card"><div class="metric-top"><span class="metric-icon green">ϟ</span><span class="metric-label">Corrente da rede</span></div><strong id="network-current" class="metric-value">— <small>A</small></strong><div class="metric-foot">Corrente informada no campo <code>corrente</code></div></article>
+              </div>
+            </section>
+
+            <section class="section-block">
+              <div class="section-heading"><div><h2>Grandezas monitoradas</h2><p>Última amostra recebida em <span id="last-update">—</span></p></div></div>
+              <div class="metric-grid metric-grid-4">
+                <article class="metric-card"><div class="metric-top"><span class="metric-icon blue">∿</span><span class="metric-label">Tensão estimada na carga</span></div><strong id="load-voltage" class="metric-value">— <small>V RMS</small></strong><div class="metric-foot">Calculada a partir do ângulo α</div></article>
+                <article class="metric-card"><div class="metric-top"><span class="metric-icon green">ϟ</span><span class="metric-label">Corrente na carga</span></div><strong id="load-current" class="metric-value">— <small>A RMS</small></strong><div class="metric-foot">Valor recebido do Firebase</div></article>
+                <article class="metric-card"><div class="metric-top"><span class="metric-icon orange">◉</span><span class="metric-label">Potência reportada</span></div><strong id="reported-power" class="metric-value">— <small></small></strong><div class="metric-foot">Valor do campo <code>potencia</code></div></article>
+                <article class="metric-card"><div class="metric-top"><span class="metric-icon violet">φ</span><span class="metric-label">Fator de potência estimado</span></div><strong id="power-factor" class="metric-value">— <small></small></strong><div class="metric-foot">Modelo de carga resistiva</div></article>
+              </div>
+              <div class="metric-grid metric-grid-2 secondary-metrics">
+                <article class="metric-card compact"><div><span class="metric-label">Ângulo de disparo</span><strong id="firing-angle" class="metric-value">— <small>°</small></strong></div><span class="metric-icon violet">α</span></article>
+                <article class="metric-card compact"><div><span class="metric-label">Atraso de disparo</span><strong id="firing-delay" class="metric-value">— <small>µs</small></strong></div><span class="metric-icon orange">◷</span></article>
+              </div>
+            </section>
+
+            <section class="section-block">
+              <div class="section-heading"><div><h2>Formas de onda da carga</h2><p>Reconstrução ilustrativa de um ciclo de 60 Hz com corte pelo ângulo α.</p></div><span class="estimate-tag">ESTIMATIVA</span></div>
+              <div class="charts-grid">
+                <article class="chart-card"><div class="chart-heading"><div><h3>Tensão na carga</h3><span>V · estimada</span></div><strong id="wave-voltage-value">— V RMS</strong></div><canvas id="voltage-chart" aria-label="Forma de onda estimada da tensão na carga"></canvas><div class="chart-legend"><span><i class="legend-blue"></i>Tensão cortada</span><span>0° <b>90°</b> 180° · α <b id="chart-alpha-v">—°</b></span></div></article>
+                <article class="chart-card"><div class="chart-heading"><div><h3>Corrente na carga</h3><span>A · forma resistiva estimada</span></div><strong id="wave-current-value">— A RMS</strong></div><canvas id="current-chart" aria-label="Forma de onda aproximada da corrente na carga"></canvas><div class="chart-legend"><span><i class="legend-green"></i>Corrente aproximada</span><span>0° <b>90°</b> 180° · α <b id="chart-alpha-i">—°</b></span></div></article>
+              </div>
+              <p class="model-note">As formas de onda e o FP são estimativas para carga resistiva. O payload atual não contém amostras instantâneas de tensão/corrente nem potência ativa em watts; para medições reais do motor, envie esses valores sincronizados pelo Firebase.</p>
+            </section>
+          </section>
+
+          <section id="history-view" class="view" hidden>
+            <div class="page-heading">
+              <div><p class="eyebrow">REGISTROS DO FIREBASE</p><h1>Histórico de medições</h1><p class="page-subtitle">Todos os registros disponíveis em <code>/dados</code>, atualizados em tempo real.</p></div>
+              <button id="download-csv" class="button button-secondary">↓ <span>Exportar CSV</span></button>
+            </div>
+            <div class="history-summary"><div><span class="metric-label">Registros carregados</span><strong id="history-count">0</strong></div><div><span class="metric-label">Último registro</span><strong id="history-latest">—</strong></div></div>
+            <div class="history-card">
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Data e hora</th><th>Potência</th><th>Ângulo α</th><th>Corrente</th><th>Atraso</th><th>V carga*</th><th>FP*</th><th>ID do registro</th></tr></thead>
+                  <tbody id="history-body"><tr><td class="empty-row" colspan="8">Aguardando dados...</td></tr></tbody>
+                </table>
+              </div>
+              <p class="table-footnote">* Valores estimados usando a tensão nominal selecionada e um modelo resistivo.</p>
+            </div>
+          </section>
+          <footer class="app-footer">Supervisório · Laboratório de Instrumentação <span>Dados recebidos via Firebase Realtime Database</span></footer>
+        </main>
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
