@@ -13,8 +13,13 @@ const state = { records: [], mainsVoltage: 220, unsubscribe: null };
 const MAX_TREND_POINTS = 60;
 const SCOPE_FREQUENCY_HZ = 60;
 const SCOPE_DURATION_MS = 50;
+const SCOPE_SCROLL_CYCLES_PER_SECOND = 0.8;
+let scopeAnimationFrame = null;
+let lastScopeFrameTime = null;
+let scopePhase = 0;
 
 function showLogin() {
+  stopScopeAnimation();
   appShell.hidden = true;
   loginScreen.hidden = false;
 }
@@ -23,6 +28,7 @@ function showDashboard() {
   loginScreen.hidden = true;
   appShell.hidden = false;
   startFirebaseListener();
+  startScopeAnimation();
 }
 
 async function checkSession() {
@@ -83,8 +89,11 @@ document.querySelectorAll('.nav-link').forEach((button) => {
     $('#history-view').hidden = view !== 'history';
     $('#breadcrumb-current').textContent = view === 'history' ? 'Histórico' : 'Visão geral';
     if (view === 'dashboard') {
+      startScopeAnimation();
       drawScopeCharts();
       drawTrendCharts();
+    } else {
+      stopScopeAnimation();
     }
   });
 });
@@ -191,11 +200,40 @@ function renderMeasurements(record) {
   $('#scope-voltage-value').textContent = `${formatNumber(estimate.loadVoltage, 1)} V RMS`;
   $('#scope-current-value').textContent = `${formatNumber(record.current)} A RMS`;
   $('#scope-alpha').textContent = `${formatNumber(record.alpha, 1)}°`;
-  drawScopeCharts(record);
+  startScopeAnimation();
+  drawScopeCharts(record, scopePhase);
   drawTrendCharts();
 }
 
-function drawScopeCharts(record = state.records[0]) {
+function animateScope(timestamp) {
+  if ($('#dashboard-view').hidden || !state.records.length) {
+    scopeAnimationFrame = null;
+    lastScopeFrameTime = null;
+    return;
+  }
+  if (lastScopeFrameTime !== null) {
+    const elapsedSeconds = (timestamp - lastScopeFrameTime) / 1000;
+    scopePhase = (scopePhase + elapsedSeconds * SCOPE_SCROLL_CYCLES_PER_SECOND * Math.PI * 2) % (Math.PI * 2);
+  }
+  lastScopeFrameTime = timestamp;
+  drawScopeCharts(state.records[0], scopePhase);
+  scopeAnimationFrame = requestAnimationFrame(animateScope);
+}
+
+function startScopeAnimation() {
+  if (scopeAnimationFrame === null) {
+    lastScopeFrameTime = null;
+    scopeAnimationFrame = requestAnimationFrame(animateScope);
+  }
+}
+
+function stopScopeAnimation() {
+  if (scopeAnimationFrame !== null) cancelAnimationFrame(scopeAnimationFrame);
+  scopeAnimationFrame = null;
+  lastScopeFrameTime = null;
+}
+
+function drawScopeCharts(record = state.records[0], phaseOffset = scopePhase) {
   if (!record || $('#dashboard-view').hidden) return;
   const voltagePeak = state.mainsVoltage * Math.SQRT2;
   const currentPeak = record.current === null ? null : record.current * Math.SQRT2;
@@ -203,18 +241,20 @@ function drawScopeCharts(record = state.records[0]) {
   drawScope($('#scope-voltage-chart'), voltagePeak, '--blue', (phase) => {
     const phaseInHalfCycle = phase % Math.PI;
     return phaseInHalfCycle >= alphaRadians ? voltagePeak * Math.sin(phase) : 0;
-  });
+  }, phaseOffset);
   if (currentPeak !== null) {
-    drawScope($('#scope-current-chart'), currentPeak, '--green', (phase) => currentPeak * Math.sin(phase));
+    drawScope($('#scope-current-chart'), currentPeak, '--green', (phase) => currentPeak * Math.sin(phase), phaseOffset);
   }
 }
 
-function drawScope(canvas, peak, colorVariable, sampleAtPhase) {
+function drawScope(canvas, peak, colorVariable, sampleAtPhase, phaseOffset) {
   const rect = canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.round(rect.width * dpr);
-  canvas.height = Math.round(rect.height * dpr);
+  const pixelWidth = Math.round(rect.width * dpr);
+  const pixelHeight = Math.round(rect.height * dpr);
+  if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+  if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const width = rect.width;
@@ -224,31 +264,25 @@ function drawScope(canvas, peak, colorVariable, sampleAtPhase) {
   const plotHeight = height - pad.top - pad.bottom;
   const color = getComputedStyle(document.documentElement).getPropertyValue(colorVariable).trim();
   const muted = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
-  const grid = getComputedStyle(document.documentElement).getPropertyValue('--grid').trim();
   ctx.clearRect(0, 0, width, height);
   ctx.font = '10px system-ui, sans-serif';
 
-  for (let i = 0; i <= 4; i += 1) {
-    const y = pad.top + (plotHeight * i) / 4;
-    ctx.strokeStyle = grid;
-    ctx.beginPath();
-    ctx.moveTo(pad.left, y);
-    ctx.lineTo(width - pad.right, y);
-    ctx.stroke();
-    const axisValue = peak * (1 - i / 2);
-    ctx.fillStyle = muted;
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(formatNumber(axisValue, 0), pad.left - 6, y);
-  }
+  const zeroY = pad.top + plotHeight / 2;
+  ctx.strokeStyle = muted;
+  ctx.lineWidth = 1;
+  ctx.globalAlpha = 0.65;
+  ctx.beginPath();
+  ctx.moveTo(pad.left, zeroY);
+  ctx.lineTo(width - pad.right, zeroY);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = muted;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('0', pad.left - 6, zeroY);
 
   for (let time = 0; time <= SCOPE_DURATION_MS; time += 10) {
     const x = pad.left + (time / SCOPE_DURATION_MS) * plotWidth;
-    ctx.strokeStyle = grid;
-    ctx.beginPath();
-    ctx.moveTo(x, pad.top);
-    ctx.lineTo(x, pad.top + plotHeight);
-    ctx.stroke();
     ctx.fillStyle = muted;
     ctx.textAlign = time === SCOPE_DURATION_MS ? 'right' : time === 0 ? 'left' : 'center';
     ctx.textBaseline = 'top';
@@ -262,7 +296,7 @@ function drawScope(canvas, peak, colorVariable, sampleAtPhase) {
   const samples = 500;
   for (let index = 0; index <= samples; index += 1) {
     const timeMs = (index / samples) * SCOPE_DURATION_MS;
-    const phase = 2 * Math.PI * SCOPE_FREQUENCY_HZ * (timeMs / 1000);
+    const phase = 2 * Math.PI * SCOPE_FREQUENCY_HZ * (timeMs / 1000) + phaseOffset;
     const value = sampleAtPhase(phase);
     const x = pad.left + (index / samples) * plotWidth;
     const y = pad.top + plotHeight * (0.5 - (value / Math.max(peak, 0.001)) * 0.48);
@@ -412,7 +446,7 @@ const resizeObserver = new ResizeObserver(() => {
 });
 document.querySelectorAll('.chart-card canvas').forEach((canvas) => resizeObserver.observe(canvas));
 $('#dashboard-view').addEventListener('transitionend', () => {
-  drawScopeCharts();
+  drawScopeCharts(state.records[0], scopePhase);
   drawTrendCharts();
 });
 
