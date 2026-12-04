@@ -184,13 +184,13 @@ function renderMeasurements(record) {
   $('#voltage-metric-label').textContent = voltageSource ? 'Tensão estimada na carga' : 'Tensão medida na carga';
   $('#voltage-metric-foot').textContent = voltageSource ? 'Calculada a partir do ângulo α' : 'Valor recebido do Firebase';
   $('#voltage-chart-source').textContent = voltageSource ? 'V RMS · estimada por α' : 'V · recebida do Firebase';
-  $('#reported-power').innerHTML = `${formatNumber(record.power, 1)} <small></small>`;
+  $('#reported-power').innerHTML = `${formatNumber(record.power, 1)} <small>%</small>`;
   $('#power-factor').innerHTML = `${formatNumber(estimate.powerFactor, 3)} <small></small>`;
   $('#firing-angle').innerHTML = `${formatNumber(record.alpha, 1)} <small>°</small>`;
   $('#firing-delay').innerHTML = `${formatNumber(record.delay, 0)} <small>µs</small>`;
   $('#last-update').textContent = formatTime(record.timestamp);
   $('#wave-voltage-value').textContent = `${formatNumber(estimate.loadVoltage, 1)} ${voltageSource ? 'V RMS' : 'V'}`;
-  $('#wave-current-value').textContent = `${formatNumber(record.current)} A`;
+  $('#wave-power-value').textContent = `${formatNumber(record.power, 1)} %`;
   drawTrendCharts();
 }
 
@@ -198,7 +198,7 @@ function drawTrendCharts() {
   if ($('#dashboard-view').hidden) return;
   const recentRecords = state.records.slice(0, MAX_TREND_POINTS).reverse();
   drawTrend($('#voltage-chart'), recentRecords, (record) => getEstimates(record).loadVoltage, '--blue', 'V');
-  drawTrend($('#current-chart'), recentRecords, (record) => record.current, '--green', 'A');
+  drawTrend($('#power-chart'), recentRecords, (record) => record.power, '--orange', '%');
 }
 
 function drawTrend(canvas, records, getValue, colorVariable, unit) {

@@ -38,7 +38,7 @@ O painel assina `/dados` no Realtime Database e espera registros com esta forma:
 
 O timestamp `t` deve estar em milissegundos (o sentinel `{".sv":"timestamp"}` do Firebase é resolvido automaticamente). O listener mantém a tabela histórica sincronizada e o botão de exportação baixa todos os registros atualmente carregados em CSV.
 
-A tensão nominal da rede pode ser selecionada entre 127 V e 220 V. Os gráficos ligam ponto a ponto os registros recebidos em tempo real: o timestamp `t` determina o eixo X, e tensão/corrente determinam o eixo Y. Se o payload incluir `tensao`, o painel plota esse valor; caso contrário, estima a tensão RMS pelo ângulo `alfa`. A corrente é lida diretamente de `corrente`. O formato atual gera um ponto por registro (cerca de um por segundo); para reconstruir a onda de 60 Hz, envie amostras sincronizadas de tensão e corrente em alta frequência.
+A tensão nominal da rede pode ser selecionada entre 127 V e 220 V. Os gráficos ligam ponto a ponto os registros recebidos em tempo real: o timestamp `t` determina o eixo X, e tensão/potência determinam o eixo Y. Se o payload incluir `tensao`, o painel plota esse valor; caso contrário, estima a tensão RMS pelo ângulo `alfa`. A potência percentual é lida diretamente de `potencia`; a corrente continua nos indicadores e no histórico.
 
 ## Segurança
 
