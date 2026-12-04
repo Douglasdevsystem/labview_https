@@ -9,6 +9,7 @@
     "start:prod": "node server.js --production"
   },
   "dependencies": {
+    "chart.js": "^4.6.2",
     "dotenv": "^16.4.7",
     "firebase": "^13.4.0",
     "vite": "^6.3.5"

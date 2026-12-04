@@ -70,31 +70,38 @@
                 <article class="metric-card compact"><div><span class="metric-label">Atraso de disparo</span><strong id="firing-delay" class="metric-value">— <small>µs</small></strong></div><span class="metric-icon orange">◷</span></article>
               </div>
             </section>
-
-            <section class="section-block">
-              <div class="section-heading"><div><h2>Medições da planta em tempo real</h2><p>Cada ponto é um registro recebido do Firebase: tempo no eixo X, grandeza elétrica no eixo Y.</p></div><span class="estimate-tag">PONTO A PONTO · ÚLTIMAS 60</span></div>
-              <div class="charts-grid">
-                <article class="chart-card"><div class="chart-heading"><div><h3>Tensão na carga</h3><span id="voltage-chart-source">V RMS · estimada por α</span></div><strong id="wave-voltage-value">— V RMS</strong></div><canvas id="voltage-chart" aria-label="Gráfico ponto a ponto de tensão por tempo"></canvas><div class="chart-legend"><span><i class="legend-blue"></i>Tensão · V</span><span>Tempo · <b>t (ms)</b></span></div></article>
-                <article class="chart-card"><div class="chart-heading"><div><h3>Potência</h3><span>% · recebida do Firebase</span></div><strong id="wave-power-value">— %</strong></div><canvas id="power-chart" aria-label="Gráfico ponto a ponto de potência por tempo"></canvas><div class="chart-legend"><span><i class="legend-orange"></i>Potência · %</span><span>Tempo · <b>t (ms)</b></span></div></article>
-              </div>
-              <p class="model-note">O eixo X usa o timestamp <code>t</code> de cada registro. Se o JSON incluir <code>tensao</code>, o gráfico usa essa tensão; caso contrário, estima a tensão RMS pelo ângulo α. A potência vem do campo <code>potencia</code> (%); a corrente continua nos indicadores e no histórico. Cada ponto corresponde a um envio do LabVIEW.</p>
-            </section>
           </section>
 
           <section id="history-view" class="view" hidden>
             <div class="page-heading">
-              <div><p class="eyebrow">REGISTROS DO FIREBASE</p><h1>Histórico de medições</h1><p class="page-subtitle">Todos os registros disponíveis em <code>/dados</code>, atualizados em tempo real.</p></div>
+              <div><p class="eyebrow">CAPTURAS DO LABVIEW</p><h1>Histórico de formas de onda</h1><p class="page-subtitle">Últimas 50 capturas recebidas em <code>/ondas</code>. Selecione uma para visualizar.</p></div>
               <button id="download-csv" class="button button-secondary">↓ <span>Exportar CSV</span></button>
             </div>
-            <div class="history-summary"><div><span class="metric-label">Registros carregados</span><strong id="history-count">0</strong></div><div><span class="metric-label">Último registro</span><strong id="history-latest">—</strong></div></div>
+            <div class="history-summary"><div><span class="metric-label">Capturas carregadas</span><strong id="history-count">0</strong></div><div><span class="metric-label">Captura mais recente</span><strong id="history-latest">—</strong></div></div>
             <div class="history-card">
               <div class="table-scroll">
                 <table>
-                  <thead><tr><th>Data e hora</th><th>Potência</th><th>Ângulo α</th><th>Corrente</th><th>Atraso</th><th>V carga</th><th>FP*</th><th>ID do registro</th></tr></thead>
-                  <tbody id="history-body"><tr><td class="empty-row" colspan="8">Aguardando dados...</td></tr></tbody>
+                  <thead><tr><th>Data e hora</th><th>Potência</th><th>Ângulo α</th><th>ID da captura</th></tr></thead>
+                  <tbody id="history-body"><tr><td class="empty-row" colspan="4">Aguardando dados...</td></tr></tbody>
                 </table>
               </div>
-              <p class="table-footnote">A tensão é medida quando o payload inclui <code>tensao</code>; caso contrário, é estimada pelo ângulo α. O fator de potência é estimado.</p>
+              <p class="table-footnote">Clique em uma captura para carregar seus pontos v(t) e i(t) nos gráficos abaixo.</p>
+            </div>
+          </section>
+
+          <section class="waveform-section section-block" aria-labelledby="waveform-title">
+            <div class="capture-summary" aria-label="Resumo da captura exibida">
+              <article class="metric-card"><span class="metric-label">Potência</span><strong id="capture-power" class="metric-value">— <small>%</small></strong></article>
+              <article class="metric-card"><span class="metric-label">Ângulo α</span><strong id="capture-alpha" class="metric-value">— <small>°</small></strong></article>
+              <article class="metric-card"><span class="metric-label">Data/hora da captura</span><strong id="capture-time" class="metric-value capture-time">—</strong></article>
+              <article class="metric-card"><span class="metric-label">Tensão RMS</span><strong id="capture-vrms" class="metric-value">— <small>V</small></strong></article>
+              <article class="metric-card"><span class="metric-label">Corrente RMS</span><strong id="capture-irms" class="metric-value">— <small>A</small></strong></article>
+            </div>
+            <div id="waveform-message" class="notice notice-neutral" role="status">Aguardando dados do LabVIEW...</div>
+            <div class="section-heading waveform-heading"><div><h2 id="waveform-title">Forma de onda da carga</h2><p>Captura selecionada · pontos amostrados pelo LabVIEW</p></div><span class="section-tag" id="capture-sample-count">— pontos</span></div>
+            <div class="charts-grid">
+              <article class="chart-card"><div class="chart-heading"><div><h3>Tensão na carga</h3><span>i × t · escala ajustada à captura</span></div></div><div class="chart-container"><canvas id="voltage-waveform-chart" aria-label="Forma de onda de corrente na carga pelo tempo"></canvas></div></article>
+              <article class="chart-card"><div class="chart-heading"><div><h3>Corrente na carga</h3><span>v × t · escala fixa ±200 V</span></div></div><div class="chart-container"><canvas id="current-waveform-chart" aria-label="Forma de onda de tensão na carga pelo tempo"></canvas></div></article>
             </div>
           </section>
           <footer class="app-footer">Supervisório · Laboratório de Instrumentação <span>Dados recebidos via Firebase Realtime Database</span></footer>

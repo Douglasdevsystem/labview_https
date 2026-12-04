@@ -1,91 +1,140 @@
 import { onValue, ref } from 'firebase/database';
 import { database } from './firebase.js';
+import { WaveformChart } from './WaveformChart.js';
+import { subscribeLatestWaveform, subscribeRecentWaveforms } from './useWaveforms.js';
 import './style.css';
 
 const $ = (selector) => document.querySelector(selector);
-const appShell = $('#dashboard-shell');
 const dataMessage = $('#data-message');
+const waveformMessage = $('#waveform-message');
 const historyBody = $('#history-body');
-const state = { records: [], mainsVoltage: 220, unsubscribe: null };
-const MAX_TREND_POINTS = 60;
+const state = {
+  dataRecords: [],
+  historyCaptures: [],
+  mainsVoltage: 220,
+  selectedCaptureId: null,
+  subscriptions: [],
+  activeView: 'dashboard',
+};
 
-function showDashboard() {
-  appShell.hidden = false;
-  startFirebaseListener();
-}
+const charts = {
+  voltage: new WaveformChart($('#voltage-waveform-chart'), {
+    label: 'Corrente',
+    color: '#D9692A',
+    unit: 'A',
+    yMin: -2.5,
+    yMax: 2.5,
+    yStep: 0.5,
+    autoScale: true,
+  }),
+  current: new WaveformChart($('#current-waveform-chart'), {
+    label: 'Tensão',
+    color: '#2F6FB0',
+    unit: 'V',
+    yMin: -200,
+    yMax: 200,
+    yStep: 50,
+  }),
+};
 
 document.querySelectorAll('.nav-link').forEach((button) => {
-  button.addEventListener('click', () => {
-    const view = button.dataset.view;
-    document.querySelectorAll('.nav-link').forEach((item) => item.classList.toggle('active', item === button));
-    $('#dashboard-view').hidden = view !== 'dashboard';
-    $('#history-view').hidden = view !== 'history';
-    $('#breadcrumb-current').textContent = view === 'history' ? 'Histórico' : 'Visão geral';
-    if (view === 'dashboard') drawTrendCharts();
-  });
+  button.addEventListener('click', () => switchView(button.dataset.view));
 });
 
-$('#mains-voltage').addEventListener('change', (event) => {
-  state.mainsVoltage = Number(event.target.value);
-  $('#network-voltage').innerHTML = `${state.mainsVoltage} <small>V</small>`;
-  if (state.records.length) renderMeasurements(state.records[0]);
-  renderHistory();
-});
+function switchView(view) {
+  stopSubscriptions();
+  state.activeView = view;
+  document.querySelectorAll('.nav-link').forEach((item) => item.classList.toggle('active', item.dataset.view === view));
+  $('#dashboard-view').hidden = view !== 'dashboard';
+  $('#history-view').hidden = view !== 'history';
+  $('#breadcrumb-current').textContent = view === 'history' ? 'Histórico' : 'Visão geral';
+  setConnection(false, 'Conectando');
+
+  if (view === 'dashboard') {
+    startDashboardListeners();
+  } else {
+    startHistoryListener();
+  }
+
+  requestAnimationFrame(() => {
+    charts.voltage.resize();
+    charts.current.resize();
+  });
+}
+
+function stopSubscriptions() {
+  for (const unsubscribe of state.subscriptions) unsubscribe();
+  state.subscriptions = [];
+}
 
 function setConnection(connected, message) {
   $('#connection-dot').classList.toggle('online', connected);
   $('#connection-label').textContent = message;
 }
 
-function startFirebaseListener() {
-  if (state.unsubscribe) return;
-  setConnection(false, 'Conectando');
-  state.unsubscribe = onValue(
+function startDashboardListeners() {
+  state.subscriptions.push(onValue(
     ref(database, 'dados'),
     (snapshot) => {
       const value = snapshot.val() || {};
-      state.records = Object.entries(value)
-        .map(([id, raw]) => normalizeRecord(id, raw))
+      state.dataRecords = Object.entries(value)
+        .map(([id, raw]) => normalizeDataRecord(id, raw))
         .filter(Boolean)
         .sort((a, b) => b.timestamp - a.timestamp);
-      setConnection(true, 'Conectado');
-      dataMessage.hidden = true;
-      if (state.records.length) {
-        renderMeasurements(state.records[0]);
-        renderHistory();
+      dataMessage.classList.add('notice-neutral');
+      if (state.dataRecords.length) {
+        dataMessage.hidden = true;
+        renderDashboardMeasurements(state.dataRecords[0]);
       } else {
         dataMessage.textContent = 'Conexão ativa. Ainda não há registros em /dados.';
         dataMessage.hidden = false;
-        dataMessage.classList.add('notice-neutral');
-        historyBody.innerHTML = '<tr><td class="empty-row" colspan="8">Nenhuma medição encontrada no Firebase.</td></tr>';
-        drawTrendCharts();
       }
+      setConnection(true, 'Conectado');
     },
     (error) => {
-      setConnection(false, 'Erro de leitura');
+      console.error('[firebase] Não foi possível ler /dados:', error);
       dataMessage.textContent = `Não foi possível ler /dados: ${error.message}`;
       dataMessage.classList.remove('notice-neutral');
       dataMessage.hidden = false;
+      setConnection(false, 'Erro de leitura');
     },
-  );
+  ));
+
+  state.subscriptions.push(subscribeLatestWaveform(
+    (capture, hasRecords) => {
+      if (!capture) {
+        state.selectedCaptureId = null;
+        const message = hasRecords
+          ? 'Há dados em /ondas, mas a captura não contém arrays válidos t, v e i do mesmo tamanho. Verifique o POST do LabVIEW.'
+          : 'Aguardando dados do LabVIEW...';
+        clearCapture(message);
+        setConnection(true, hasRecords ? 'Captura incompleta' : 'Aguardando LabVIEW');
+        return;
+      }
+      renderCapture(capture);
+      setConnection(true, 'Conectado');
+    },
+    showWaveformError,
+  ));
 }
 
-function normalizeRecord(id, raw) {
+function normalizeDataRecord(id, raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const numeric = (key) => {
+  const number = (key) => {
+    if (raw[key] === null || raw[key] === undefined || raw[key] === '') return null;
     const value = Number(raw[key]);
     return Number.isFinite(value) ? value : null;
   };
-  const alpha = numeric('alfa');
-  const current = numeric('corrente');
-  const voltage = numeric('tensao');
-  const power = numeric('potencia');
-  const delay = numeric('atraso');
-  const time = numeric('t');
+  const alpha = number('alfa');
+  const current = number('corrente');
+  const voltage = number('tensao');
+  const power = number('potencia');
+  const delay = number('atraso');
+  const time = number('t');
   if (alpha === null && current === null && power === null && delay === null && time === null) return null;
   return {
     id,
-    alpha: alpha === null ? null : Math.max(0, Math.min(180, alpha)),
+    alpha,
     current,
     voltage,
     power,
@@ -94,186 +143,169 @@ function normalizeRecord(id, raw) {
   };
 }
 
-function getEstimates(record) {
-  const alphaRadians = (record.alpha ?? 0) * Math.PI / 180;
-  const powerFraction = Math.max(0, Math.min(1, 1 - alphaRadians / Math.PI + Math.sin(2 * alphaRadians) / (2 * Math.PI)));
+function estimateDataRecord(record) {
+  const alpha = (record.alpha ?? 0) * Math.PI / 180;
+  const powerFraction = Math.max(0, Math.min(1, 1 - alpha / Math.PI + Math.sin(2 * alpha) / (2 * Math.PI)));
   return {
-    powerFraction,
     loadVoltage: record.voltage ?? state.mainsVoltage * Math.sqrt(powerFraction),
     voltageIsEstimated: record.voltage === null,
     powerFactor: Math.sqrt(powerFraction),
   };
 }
 
-function formatNumber(value, digits = 2) {
-  return value === null || !Number.isFinite(value) ? '—' : value.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-}
-
-function formatTime(timestamp, includeDate = true) {
-  if (!timestamp) return '—';
-  return new Date(timestamp).toLocaleString('pt-BR', includeDate
-    ? { dateStyle: 'short', timeStyle: 'medium' }
-    : { timeStyle: 'medium' });
-}
-
-function renderMeasurements(record) {
-  const estimate = getEstimates(record);
+function renderDashboardMeasurements(record) {
+  const estimate = estimateDataRecord(record);
   const voltageSource = estimate.voltageIsEstimated;
   $('#network-current').innerHTML = `${formatNumber(record.current)} <small>A</small>`;
   $('#load-current').innerHTML = `${formatNumber(record.current)} <small>A</small>`;
   $('#load-voltage').innerHTML = `${formatNumber(estimate.loadVoltage, 1)} <small>${voltageSource ? 'V RMS' : 'V'}</small>`;
   $('#voltage-metric-label').textContent = voltageSource ? 'Tensão estimada na carga' : 'Tensão medida na carga';
   $('#voltage-metric-foot').textContent = voltageSource ? 'Calculada a partir do ângulo α' : 'Valor recebido do Firebase';
-  $('#voltage-chart-source').textContent = voltageSource ? 'V RMS · estimada por α' : 'V · recebida do Firebase';
   $('#reported-power').innerHTML = `${formatNumber(record.power, 1)} <small>%</small>`;
   $('#power-factor').innerHTML = `${formatNumber(estimate.powerFactor, 3)} <small></small>`;
   $('#firing-angle').innerHTML = `${formatNumber(record.alpha, 1)} <small>°</small>`;
   $('#firing-delay').innerHTML = `${formatNumber(record.delay, 0)} <small>µs</small>`;
-  $('#last-update').textContent = formatTime(record.timestamp);
-  $('#wave-voltage-value').textContent = `${formatNumber(estimate.loadVoltage, 1)} ${voltageSource ? 'V RMS' : 'V'}`;
-  $('#wave-power-value').textContent = `${formatNumber(record.power, 1)} %`;
-  drawTrendCharts();
+  $('#last-update').textContent = formatDateTime(record.timestamp);
 }
 
-function drawTrendCharts() {
-  if ($('#dashboard-view').hidden) return;
-  const recentRecords = state.records.slice(0, MAX_TREND_POINTS).reverse();
-  drawTrend($('#voltage-chart'), recentRecords, (record) => getEstimates(record).loadVoltage, '--blue', 'V');
-  drawTrend($('#power-chart'), recentRecords, (record) => record.power, '--orange', '%');
+function startHistoryListener() {
+  state.historyCaptures = [];
+  state.selectedCaptureId = null;
+  renderHistory([]);
+  clearCapture('Aguardando dados do LabVIEW...');
+  state.subscriptions.push(subscribeRecentWaveforms(
+    (captures, invalidCount) => {
+      state.historyCaptures = captures;
+      renderHistory(captures);
+      const selected = captures.find((capture) => capture.id === state.selectedCaptureId)
+        || captures[captures.length - 1]
+        || null;
+      if (selected) renderCapture(selected);
+      else {
+        const message = invalidCount
+          ? 'As capturas recentes em /ondas não contêm arrays válidos t, v e i do mesmo tamanho. Verifique o POST do LabVIEW.'
+          : 'Aguardando dados do LabVIEW...';
+        clearCapture(message);
+      }
+      setConnection(true, captures.length ? 'Conectado' : (invalidCount ? 'Captura incompleta' : 'Aguardando LabVIEW'));
+    },
+    showWaveformError,
+  ));
 }
 
-function drawTrend(canvas, records, getValue, colorVariable, unit) {
-  const rect = canvas.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.round(rect.width * dpr);
-  canvas.height = Math.round(rect.height * dpr);
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const width = rect.width;
-  const height = rect.height;
-  const pad = { left: 48, right: 12, top: 18, bottom: 30 };
-  const plotWidth = width - pad.left - pad.right;
-  const plotHeight = height - pad.top - pad.bottom;
-  const color = getComputedStyle(document.documentElement).getPropertyValue(colorVariable).trim();
-  const muted = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
-  const points = records
-    .map((record) => ({ record, value: getValue(record) }))
-    .filter((point) => point.value !== null && Number.isFinite(point.value));
-  ctx.clearRect(0, 0, width, height);
-  ctx.font = '11px system-ui, sans-serif';
-  if (!points.length) {
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('Aguardando leituras...', width / 2, height / 2);
+function renderCapture(capture) {
+  state.selectedCaptureId = capture.id;
+  const voltageRms = calculateRms(capture.v);
+  const currentRms = calculateRms(capture.i);
+  $('#capture-power').innerHTML = `${formatNumber(capture.power, 2)} <small>%</small>`;
+  $('#capture-alpha').innerHTML = `${formatNumber(capture.alpha, 2)} <small>°</small>`;
+  $('#capture-time').textContent = formatDateTime(capture.timestamp);
+  $('#capture-vrms').innerHTML = `${formatNumber(voltageRms, 2)} <small>V</small>`;
+  $('#capture-irms').innerHTML = `${formatNumber(currentRms, 3)} <small>A</small>`;
+  $('#capture-sample-count').textContent = `${capture.t.length} pontos`;
+  waveformMessage.hidden = true;
+  charts.voltage.setCapture(capture, capture.i);
+  charts.current.setCapture(capture, capture.v);
+  renderHistory(state.historyCaptures);
+}
+
+function clearCapture(message) {
+  $('#capture-power').innerHTML = '— <small>%</small>';
+  $('#capture-alpha').innerHTML = '— <small>°</small>';
+  $('#capture-time').textContent = '—';
+  $('#capture-vrms').innerHTML = '— <small>V</small>';
+  $('#capture-irms').innerHTML = '— <small>A</small>';
+  $('#capture-sample-count').textContent = '— pontos';
+  waveformMessage.textContent = message;
+  waveformMessage.hidden = false;
+  charts.voltage.clear();
+  charts.current.clear();
+}
+
+function showWaveformError(error) {
+  console.error('[firebase] Não foi possível ler /ondas:', error);
+  waveformMessage.textContent = `Não foi possível ler /ondas: ${error.message}`;
+  waveformMessage.hidden = false;
+  setConnection(false, 'Erro de leitura');
+}
+
+function calculateRms(samples) {
+  const meanSquare = samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length;
+  return Math.sqrt(meanSquare);
+}
+
+function renderHistory(captures) {
+  $('#history-count').textContent = captures.length.toLocaleString('pt-BR');
+  const latest = captures[captures.length - 1];
+  $('#history-latest').textContent = latest ? formatDateTime(latest.timestamp) : '—';
+  historyBody.replaceChildren();
+  if (!captures.length) {
+    const row = document.createElement('tr');
+    const cell = document.createElement('td');
+    cell.className = 'empty-row';
+    cell.colSpan = 4;
+    cell.textContent = 'Aguardando dados do LabVIEW...';
+    row.append(cell);
+    historyBody.append(row);
     return;
   }
-  const observedMin = Math.min(...points.map((point) => point.value));
-  const observedMax = Math.max(...points.map((point) => point.value));
-  const maxMagnitude = Math.max(Math.abs(observedMin), Math.abs(observedMax));
-  const min = observedMin < 0 ? -maxMagnitude * 1.1 : 0;
-  const max = observedMin < 0 ? maxMagnitude * 1.1 : observedMax * 1.1 || 1;
-  const firstTime = points[0].record.timestamp;
-  const lastTime = points[points.length - 1].record.timestamp;
-  const timeRange = lastTime - firstTime;
-  const yAt = (value) => pad.top + (1 - (value - min) / (max - min)) * plotHeight;
-  const xAt = (point) => pad.left + (timeRange > 0
-    ? ((point.record.timestamp - firstTime) / timeRange) * plotWidth
-    : (points.indexOf(point) / Math.max(points.length - 1, 1)) * plotWidth);
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'top';
-  const axisDigits = Math.abs(max) < 10 ? 2 : 1;
-  ctx.fillText(formatNumber(max, axisDigits), pad.left - 5, pad.top + 10);
-  ctx.textBaseline = 'bottom';
-  ctx.fillText(formatNumber(min, axisDigits), pad.left - 5, pad.top + plotHeight);
-  ctx.strokeStyle = muted;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(pad.left, yAt(0));
-  ctx.lineTo(width - pad.right, yAt(0));
-  ctx.stroke();
-  ctx.textBaseline = 'middle';
-  ctx.fillText('0', pad.left - 5, yAt(0));
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2.2;
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  points.forEach((point) => {
-    const x = xAt(point);
-    const y = yAt(point.value);
-    if (point === points[0]) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  });
-  ctx.stroke();
-  ctx.fillStyle = color;
-  points.forEach((point) => {
-    ctx.beginPath();
-    ctx.arc(xAt(point), yAt(point.value), point === points[points.length - 1] ? 3.5 : 2, 0, Math.PI * 2);
-    ctx.fill();
-  });
-  ctx.fillStyle = muted;
-  ctx.textBaseline = 'top';
-  ctx.textAlign = 'left';
-  ctx.fillText(formatAxisTime(firstTime), pad.left, pad.top + plotHeight + 5);
-  ctx.textAlign = 'center';
-  ctx.fillText(formatAxisTime(firstTime + timeRange / 2), pad.left + plotWidth / 2, pad.top + plotHeight + 5);
-  ctx.textAlign = 'right';
-  ctx.fillText(formatAxisTime(lastTime), width - pad.right, pad.top + plotHeight + 5);
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'bottom';
-  ctx.fillText(unit, pad.left - 5, pad.top);
+
+  for (const capture of [...captures].reverse()) {
+    const row = document.createElement('tr');
+    if (capture.id === state.selectedCaptureId) row.classList.add('selected');
+    const dateCell = document.createElement('td');
+    const selectButton = document.createElement('button');
+    selectButton.className = 'history-select';
+    selectButton.dataset.waveId = capture.id;
+    selectButton.setAttribute('aria-pressed', String(capture.id === state.selectedCaptureId));
+    selectButton.textContent = formatDateTime(capture.timestamp);
+    dateCell.append(selectButton);
+    row.append(dateCell);
+    row.append(createTextCell(`${formatNumber(capture.power, 2)} %`));
+    row.append(createTextCell(`${formatNumber(capture.alpha, 2)}°`));
+    const idCell = createTextCell(capture.id);
+    idCell.className = 'record-id';
+    idCell.title = capture.id;
+    row.append(idCell);
+    historyBody.append(row);
+  }
 }
 
-function formatAxisTime(timestamp) {
-  if (!timestamp) return '—';
-  return new Date(timestamp).toLocaleTimeString('pt-BR', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    fractionalSecondDigits: 3,
-  });
+function createTextCell(text) {
+  const cell = document.createElement('td');
+  cell.textContent = text;
+  return cell;
 }
 
-function renderHistory() {
-  $('#history-count').textContent = state.records.length.toLocaleString('pt-BR');
-  $('#history-latest').textContent = state.records.length ? formatTime(state.records[0].timestamp) : '—';
-  if (!state.records.length) return;
-  const rows = state.records.map((record) => {
-    const estimate = getEstimates(record);
-    return `<tr>
-      <td>${formatTime(record.timestamp)}</td>
-      <td>${formatNumber(record.power, 1)}</td>
-      <td>${formatNumber(record.alpha, 1)}°</td>
-      <td>${formatNumber(record.current)} A</td>
-      <td>${formatNumber(record.delay, 0)} µs</td>
-      <td>${formatNumber(estimate.loadVoltage, 1)} V</td>
-      <td>${formatNumber(estimate.powerFactor, 3)}</td>
-      <td class="record-id" title="${escapeHtml(record.id)}">${escapeHtml(record.id)}</td>
-    </tr>`;
-  }).join('');
-  historyBody.innerHTML = rows;
-}
+historyBody.addEventListener('click', (event) => {
+  if (!(event.target instanceof Element)) return;
+  const button = event.target.closest('[data-wave-id]');
+  if (!button) return;
+  const capture = state.historyCaptures.find((item) => item.id === button.dataset.waveId);
+  if (capture) renderCapture(capture);
+});
 
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[character]);
-}
+$('#mains-voltage').addEventListener('change', (event) => {
+  state.mainsVoltage = Number(event.target.value);
+  $('#network-voltage').innerHTML = `${state.mainsVoltage} <small>V</small>`;
+  if (state.dataRecords.length) renderDashboardMeasurements(state.dataRecords[0]);
+});
 
 $('#download-csv').addEventListener('click', () => {
-  const headers = ['id', 't', 'potencia', 'alfa', 'corrente', 'atraso', 'tensao_carga', 'fp_estimado'];
-  const lines = state.records.map((record) => {
-    const estimate = getEstimates(record);
-    return [
-      record.id, record.timestamp || '', record.power ?? '', record.alpha ?? '', record.current ?? '',
-      record.delay ?? '', estimate.loadVoltage.toFixed(2), estimate.powerFactor.toFixed(3),
-    ].map(csvCell).join(';');
-  });
+  const headers = ['id', 't_srv', 'potencia', 'alfa', 'Vrms', 'Irms'];
+  const lines = state.historyCaptures.map((capture) => [
+    capture.id,
+    capture.timestamp ?? '',
+    capture.power ?? '',
+    capture.alpha ?? '',
+    calculateRms(capture.v).toFixed(3),
+    calculateRms(capture.i).toFixed(4),
+  ].map(csvCell).join(';'));
   const blob = new Blob(['\uFEFF', headers.join(';'), '\n', lines.join('\n')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'historico-supervisorio.csv';
+  link.download = 'historico-ondas.csv';
   link.click();
   URL.revokeObjectURL(url);
 });
@@ -282,8 +314,25 @@ function csvCell(value) {
   return `"${String(value).replace(/"/g, '""')}"`;
 }
 
-const resizeObserver = new ResizeObserver(drawTrendCharts);
-document.querySelectorAll('.chart-card canvas').forEach((canvas) => resizeObserver.observe(canvas));
-$('#dashboard-view').addEventListener('transitionend', drawTrendCharts);
+function formatNumber(value, digits = 2) {
+  return value === null || !Number.isFinite(value)
+    ? '—'
+    : value.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
 
-showDashboard();
+function formatDateTime(timestamp) {
+  return timestamp === null || !Number.isFinite(timestamp)
+    ? '—'
+    : new Date(timestamp).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' });
+}
+
+window.addEventListener('pagehide', stopSubscriptions);
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) switchView(state.activeView);
+});
+
+switchView(state.activeView);
+requestAnimationFrame(() => {
+  charts.voltage.resize();
+  charts.current.resize();
+});

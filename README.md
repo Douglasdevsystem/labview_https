@@ -22,23 +22,22 @@ Configure `NODE_ENV=production` e `PORT` no ambiente de hospedagem. Em produçã
 
 ## Firebase e formato dos dados
 
-O painel assina `/dados` no Realtime Database e espera registros com esta forma:
+Os indicadores da Visão geral continuam lendo `/dados` no Realtime Database. As formas de onda e a página Histórico leem `/ondas`; cada filho deve conter:
 
 ```json
 {
-  "-P7zY65U3u9tUVGXq5ju": {
-    "alfa": 80.9,
-    "atraso": 4046,
-    "corrente": 0.94,
-    "potencia": 60,
-    "t": 1796362498464
-  }
+  "t_srv": 1796369265632,
+  "potencia": 60.00,
+  "alfa": 80.92,
+  "t": [0.000, 0.226, 0.452],
+  "v": [-0.9, 12.4, 25.1],
+  "i": [0.000, 0.180, 0.355]
 }
 ```
 
-O timestamp `t` deve estar em milissegundos (o sentinel `{".sv":"timestamp"}` do Firebase é resolvido automaticamente). O listener mantém a tabela histórica sincronizada e o botão de exportação baixa todos os registros atualmente carregados em CSV.
+Os arrays `t`, `v` e `i` precisam ter o mesmo tamanho; capturas incompletas são ignoradas. `t` contém o tempo relativo em milissegundos, `v` a tensão instantânea em volts e `i` a corrente instantânea em ampères. O dashboard acompanha a última captura; o Histórico carrega até 50 capturas e permite selecioná-las. Os gráficos XY exibem as amostras recebidas, e Vrms/Irms são calculados pela média quadrática dos arrays.
 
-A tensão nominal da rede pode ser selecionada entre 127 V e 220 V. Os gráficos ligam ponto a ponto os registros recebidos em tempo real: o timestamp `t` determina o eixo X, e tensão/potência determinam o eixo Y. Se o payload incluir `tensao`, o painel plota esse valor; caso contrário, estima a tensão RMS pelo ângulo `alfa`. A potência percentual é lida diretamente de `potencia`; a corrente continua nos indicadores e no histórico.
+O timestamp `t_srv` deve estar em milissegundos (o sentinel `{".sv":"timestamp"}` do Firebase é resolvido automaticamente). A tensão nominal da rede nos indicadores pode ser selecionada entre 127 V e 220 V. A exportação CSV inclui as capturas atualmente carregadas no Histórico.
 
 ## Segurança
 
