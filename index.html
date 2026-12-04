@@ -89,12 +89,21 @@
             </section>
 
             <section class="section-block">
-              <div class="section-heading"><div><h2>Formas de onda da carga</h2><p>Reconstrução ilustrativa de um ciclo de 60 Hz com corte pelo ângulo α.</p></div><span class="estimate-tag">ESTIMATIVA</span></div>
+              <div class="section-heading"><div><h2>Osciloscópio · ciclo de 60 Hz</h2><p>Reconstituição visual a partir do ângulo de disparo e dos valores RMS recebidos.</p></div><span class="estimate-tag">MODELO ESTIMADO</span></div>
               <div class="charts-grid">
-                <article class="chart-card"><div class="chart-heading"><div><h3>Tensão na carga</h3><span>V · estimada</span></div><strong id="wave-voltage-value">— V RMS</strong></div><canvas id="voltage-chart" aria-label="Forma de onda estimada da tensão na carga"></canvas><div class="chart-legend"><span><i class="legend-blue"></i>Tensão cortada</span><span>0° <b>90°</b> 180° · α <b id="chart-alpha-v">—°</b></span></div></article>
-                <article class="chart-card"><div class="chart-heading"><div><h3>Corrente na carga</h3><span>A · forma resistiva estimada</span></div><strong id="wave-current-value">— A RMS</strong></div><canvas id="current-chart" aria-label="Forma de onda aproximada da corrente na carga"></canvas><div class="chart-legend"><span><i class="legend-green"></i>Corrente aproximada</span><span>0° <b>90°</b> 180° · α <b id="chart-alpha-i">—°</b></span></div></article>
+                <article class="chart-card"><div class="chart-heading"><div><h3>Tensão na carga</h3><span>V · corte estimado por α</span></div><strong id="scope-voltage-value">— V RMS</strong></div><canvas id="scope-voltage-chart" aria-label="Forma de onda estimada da tensão cortada pelo ângulo de disparo"></canvas><div class="chart-legend"><span><i class="legend-blue"></i>Tensão estimada</span><span>α <b id="scope-alpha">—°</b></span></div></article>
+                <article class="chart-card"><div class="chart-heading"><div><h3>Corrente na carga</h3><span>A · senoide estimada pelo RMS</span></div><strong id="scope-current-value">— A RMS</strong></div><canvas id="scope-current-chart" aria-label="Forma de onda senoidal estimada da corrente na carga"></canvas><div class="chart-legend"><span><i class="legend-green"></i>Corrente estimada</span><span>60 Hz <b>·</b> 50 ms</span></div></article>
               </div>
-              <p class="model-note">As formas de onda e o FP são estimativas para carga resistiva. O payload atual não contém amostras instantâneas de tensão/corrente nem potência ativa em watts; para medições reais do motor, envie esses valores sincronizados pelo Firebase.</p>
+              <p class="model-note">Estas ondas não são capturadas pelo LabVIEW nem recebidas do Firebase: são uma representação estimada. A onda real do motor exige enviar ao Firebase as amostras sincronizadas de tensão e corrente, não apenas os valores RMS.</p>
+            </section>
+
+            <section class="section-block">
+              <div class="section-heading"><div><h2>Tendência em tempo real</h2><p>As curvas avançam conforme novas leituras chegam do Firebase.</p></div><span class="estimate-tag">ÚLTIMAS 60 LEITURAS</span></div>
+              <div class="charts-grid">
+                <article class="chart-card"><div class="chart-heading"><div><h3>Tensão na carga</h3><span>V RMS · estimada por α</span></div><strong id="wave-voltage-value">— V RMS</strong></div><canvas id="voltage-chart" aria-label="Tendência em tempo real da tensão estimada na carga"></canvas><div class="chart-legend"><span><i class="legend-blue"></i>Tensão estimada</span><span>Mais antiga <b>→</b> recente</span></div></article>
+                <article class="chart-card"><div class="chart-heading"><div><h3>Corrente na carga</h3><span>A RMS · recebida do Firebase</span></div><strong id="wave-current-value">— A RMS</strong></div><canvas id="current-chart" aria-label="Tendência em tempo real da corrente recebida na carga"></canvas><div class="chart-legend"><span><i class="legend-green"></i>Corrente medida</span><span>Mais antiga <b>→</b> recente</span></div></article>
+              </div>
+              <p class="model-note">A tensão é estimada pelo ângulo α e pela tensão nominal selecionada. A corrente segue o valor recebido no Firebase. As curvas mostram a evolução entre leituras, não a forma de onda instantânea de 60 Hz. O FP permanece estimado para carga resistiva; para medições reais do motor, envie amostras sincronizadas e potência ativa em watts.</p>
             </section>
           </section>
 

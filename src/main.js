@@ -10,7 +10,9 @@ const appShell = $('#dashboard-shell');
 const dataMessage = $('#data-message');
 const historyBody = $('#history-body');
 const state = { records: [], mainsVoltage: 220, unsubscribe: null };
-const MAX_WAVE_SAMPLES = 180;
+const MAX_TREND_POINTS = 60;
+const SCOPE_FREQUENCY_HZ = 60;
+const SCOPE_DURATION_MS = 50;
 
 function showLogin() {
   appShell.hidden = true;
@@ -80,7 +82,10 @@ document.querySelectorAll('.nav-link').forEach((button) => {
     $('#dashboard-view').hidden = view !== 'dashboard';
     $('#history-view').hidden = view !== 'history';
     $('#breadcrumb-current').textContent = view === 'history' ? 'Histórico' : 'Visão geral';
-    if (view === 'dashboard') drawWaveforms();
+    if (view === 'dashboard') {
+      drawScopeCharts();
+      drawTrendCharts();
+    }
   });
 });
 
@@ -183,24 +188,102 @@ function renderMeasurements(record) {
   $('#last-update').textContent = formatTime(record.timestamp);
   $('#wave-voltage-value').textContent = `${formatNumber(estimate.loadVoltage, 1)} V RMS`;
   $('#wave-current-value').textContent = `${formatNumber(record.current)} A RMS`;
-  $('#chart-alpha-v').textContent = `${formatNumber(record.alpha, 1)}°`;
-  $('#chart-alpha-i').textContent = `${formatNumber(record.alpha, 1)}°`;
-  drawWaveforms(record);
+  $('#scope-voltage-value').textContent = `${formatNumber(estimate.loadVoltage, 1)} V RMS`;
+  $('#scope-current-value').textContent = `${formatNumber(record.current)} A RMS`;
+  $('#scope-alpha').textContent = `${formatNumber(record.alpha, 1)}°`;
+  drawScopeCharts(record);
+  drawTrendCharts();
 }
 
-function drawWaveforms(record = state.records[0]) {
+function drawScopeCharts(record = state.records[0]) {
   if (!record || $('#dashboard-view').hidden) return;
-  const voltage = $('#voltage-chart');
-  const current = $('#current-chart');
-  const estimate = getEstimates(record);
-  drawWaveform(voltage, record, state.mainsVoltage * Math.SQRT2, '--blue', false);
-  const currentPeak = record.current === null || estimate.powerFraction <= 0
-    ? 0
-    : record.current * Math.SQRT2 / Math.sqrt(estimate.powerFraction);
-  drawWaveform(current, record, currentPeak, '--green', true);
+  const voltagePeak = state.mainsVoltage * Math.SQRT2;
+  const currentPeak = record.current === null ? null : record.current * Math.SQRT2;
+  const alphaRadians = (record.alpha ?? 0) * Math.PI / 180;
+  drawScope($('#scope-voltage-chart'), voltagePeak, '--blue', (phase) => {
+    const phaseInHalfCycle = phase % Math.PI;
+    return phaseInHalfCycle >= alphaRadians ? voltagePeak * Math.sin(phase) : 0;
+  });
+  if (currentPeak !== null) {
+    drawScope($('#scope-current-chart'), currentPeak, '--green', (phase) => currentPeak * Math.sin(phase));
+  }
 }
 
-function drawWaveform(canvas, record, peak, colorVariable, isCurrent) {
+function drawScope(canvas, peak, colorVariable, sampleAtPhase) {
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const width = rect.width;
+  const height = rect.height;
+  const pad = { left: 44, right: 12, top: 12, bottom: 26 };
+  const plotWidth = width - pad.left - pad.right;
+  const plotHeight = height - pad.top - pad.bottom;
+  const color = getComputedStyle(document.documentElement).getPropertyValue(colorVariable).trim();
+  const muted = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
+  const grid = getComputedStyle(document.documentElement).getPropertyValue('--grid').trim();
+  ctx.clearRect(0, 0, width, height);
+  ctx.font = '10px system-ui, sans-serif';
+
+  for (let i = 0; i <= 4; i += 1) {
+    const y = pad.top + (plotHeight * i) / 4;
+    ctx.strokeStyle = grid;
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(width - pad.right, y);
+    ctx.stroke();
+    const axisValue = peak * (1 - i / 2);
+    ctx.fillStyle = muted;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(formatNumber(axisValue, 0), pad.left - 6, y);
+  }
+
+  for (let time = 0; time <= SCOPE_DURATION_MS; time += 10) {
+    const x = pad.left + (time / SCOPE_DURATION_MS) * plotWidth;
+    ctx.strokeStyle = grid;
+    ctx.beginPath();
+    ctx.moveTo(x, pad.top);
+    ctx.lineTo(x, pad.top + plotHeight);
+    ctx.stroke();
+    ctx.fillStyle = muted;
+    ctx.textAlign = time === SCOPE_DURATION_MS ? 'right' : time === 0 ? 'left' : 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(String(time), x, pad.top + plotHeight + 5);
+  }
+
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  const samples = 500;
+  for (let index = 0; index <= samples; index += 1) {
+    const timeMs = (index / samples) * SCOPE_DURATION_MS;
+    const phase = 2 * Math.PI * SCOPE_FREQUENCY_HZ * (timeMs / 1000);
+    const value = sampleAtPhase(phase);
+    const x = pad.left + (index / samples) * plotWidth;
+    const y = pad.top + plotHeight * (0.5 - (value / Math.max(peak, 0.001)) * 0.48);
+    if (index === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.fillStyle = muted;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('Tempo (ms)', pad.left + plotWidth / 2, height);
+}
+
+function drawTrendCharts() {
+  if ($('#dashboard-view').hidden) return;
+  const recentRecords = state.records.slice(0, MAX_TREND_POINTS).reverse();
+  drawTrend($('#voltage-chart'), recentRecords, (record) => getEstimates(record).loadVoltage, '--blue', 'V');
+  drawTrend($('#current-chart'), recentRecords, (record) => record.current, '--green', 'A');
+}
+
+function drawTrend(canvas, records, getValue, colorVariable, unit) {
   const rect = canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
   const dpr = window.devicePixelRatio || 1;
@@ -213,13 +296,16 @@ function drawWaveform(canvas, record, peak, colorVariable, isCurrent) {
   const pad = { left: 36, right: 12, top: 12, bottom: 24 };
   const plotWidth = width - pad.left - pad.right;
   const plotHeight = height - pad.top - pad.bottom;
-  const alpha = (record.alpha ?? 0) * Math.PI / 180;
   const color = getComputedStyle(document.documentElement).getPropertyValue(colorVariable).trim();
-  const label = isCurrent ? 'A' : 'V';
+  const muted = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
+  const grid = getComputedStyle(document.documentElement).getPropertyValue('--grid').trim();
+  const points = records
+    .map((record) => ({ record, value: getValue(record) }))
+    .filter((point) => point.value !== null && Number.isFinite(point.value));
   ctx.clearRect(0, 0, width, height);
   ctx.font = '11px system-ui, sans-serif';
-  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--grid').trim();
-  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
+  ctx.strokeStyle = grid;
+  ctx.fillStyle = muted;
   ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i += 1) {
     const y = pad.top + (plotHeight * i) / 4;
@@ -228,35 +314,48 @@ function drawWaveform(canvas, record, peak, colorVariable, isCurrent) {
     ctx.lineTo(width - pad.right, y);
     ctx.stroke();
   }
+  if (!points.length) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Aguardando leituras...', width / 2, height / 2);
+    return;
+  }
+  let min = Math.min(...points.map((point) => point.value));
+  let max = Math.max(...points.map((point) => point.value));
+  const padding = max === min ? Math.max(Math.abs(max) * 0.05, 0.5) : (max - min) * 0.15;
+  min -= padding;
+  max += padding;
+  const yAt = (value) => pad.top + (1 - (value - min) / (max - min)) * plotHeight;
+  const xAt = (index) => pad.left + (points.length < 2 ? plotWidth : (index / (points.length - 1)) * plotWidth);
   ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`${formatNumber(peak / Math.SQRT2, 0)} ${label}`, pad.left - 5, pad.top + 6);
-  ctx.fillText('0', pad.left - 5, pad.top + plotHeight / 2);
-  ctx.fillText(`−${formatNumber(peak / Math.SQRT2, 0)}`, pad.left - 5, pad.top + plotHeight - 6);
-  const yAt = (value) => pad.top + plotHeight * (0.5 - (value / Math.max(peak, 0.001)) * 0.46);
+  ctx.textBaseline = 'top';
+  ctx.fillText(formatNumber(max, 1), pad.left - 5, pad.top);
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(formatNumber(min, 1), pad.left - 5, pad.top + plotHeight);
   ctx.strokeStyle = color;
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2.2;
   ctx.lineJoin = 'round';
   ctx.beginPath();
-  for (let i = 0; i <= MAX_WAVE_SAMPLES; i += 1) {
-    const phase = (i / MAX_WAVE_SAMPLES) * Math.PI * 2;
-    const positiveHalf = phase >= alpha && phase <= Math.PI;
-    const negativeHalf = phase >= Math.PI + alpha && phase <= 2 * Math.PI;
-    const sample = positiveHalf || negativeHalf ? peak * Math.sin(phase) : 0;
-    const x = pad.left + (i / MAX_WAVE_SAMPLES) * plotWidth;
-    const y = yAt(sample);
-    if (i === 0) ctx.moveTo(x, y);
+  points.forEach((point, index) => {
+    const x = xAt(index);
+    const y = yAt(point.value);
+    if (index === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
-  }
+  });
   ctx.stroke();
-  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
-  ctx.setLineDash([4, 4]);
-  const firingX = pad.left + (Math.max(0, Math.min(180, record.alpha ?? 0)) / 360) * plotWidth;
-  ctx.beginPath();
-  ctx.moveTo(firingX, pad.top);
-  ctx.lineTo(firingX, pad.top + plotHeight);
-  ctx.stroke();
-  ctx.setLineDash([]);
+  ctx.fillStyle = color;
+  points.forEach((point, index) => {
+    ctx.beginPath();
+    ctx.arc(xAt(index), yAt(point.value), index === points.length - 1 ? 3.5 : 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  const latest = points[points.length - 1];
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'bottom';
+  ctx.fillStyle = muted;
+  ctx.fillText(formatTime(points[0].record.timestamp, false), pad.left, height - 2);
+  ctx.textAlign = 'right';
+  ctx.fillText(`${formatTime(latest.record.timestamp, false)} · ${formatNumber(latest.value, 1)} ${unit}`, width - pad.right, height - 2);
 }
 
 function renderHistory() {
@@ -307,8 +406,14 @@ function csvCell(value) {
   return `"${String(value).replace(/"/g, '""')}"`;
 }
 
-const resizeObserver = new ResizeObserver(() => drawWaveforms());
-resizeObserver.observe($('#voltage-chart'));
-$('#dashboard-view').addEventListener('transitionend', () => drawWaveforms());
+const resizeObserver = new ResizeObserver(() => {
+  drawScopeCharts();
+  drawTrendCharts();
+});
+document.querySelectorAll('.chart-card canvas').forEach((canvas) => resizeObserver.observe(canvas));
+$('#dashboard-view').addEventListener('transitionend', () => {
+  drawScopeCharts();
+  drawTrendCharts();
+});
 
 checkSession();
