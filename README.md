@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-Abra `http://localhost:3000`. As credenciais de acesso são lidas somente pelo servidor através de `.env.local` (arquivo ignorado pelo Git). O arquivo local inicial contém os dados de acesso solicitados; altere-os antes de publicar o serviço. Para outro ambiente, copie `.env.example` para `.env` e configure as variáveis.
+Abra `http://localhost:3000`; o painel abre diretamente, sem tela de login. Para alterar a porta local, configure `PORT` em `.env.local` (arquivo ignorado pelo Git).
 
 Para gerar e servir a versão de produção:
 
@@ -18,7 +18,7 @@ npm run build
 npm run start:prod
 ```
 
-Configure `NODE_ENV=production`, `PORT` e as credenciais no ambiente de hospedagem. Em produção, use HTTPS.
+Configure `NODE_ENV=production` e `PORT` no ambiente de hospedagem. Em produção, use HTTPS. O painel não exige login; qualquer visitante pode acessá-lo.
 
 ## Firebase e formato dos dados
 
@@ -42,4 +42,4 @@ A tensão nominal da rede pode ser selecionada entre 127 V e 220 V. Os gráficos
 
 ## Segurança
 
-O login é validado no servidor e a senha não é incluída no JavaScript entregue ao navegador. Isso protege a interface, mas não substitui as regras de segurança do Realtime Database: configure as regras do Firebase para permitir leitura apenas a usuários autenticados/autorizados. Nunca publique `.env.local` nem exponha uma instância com regras de leitura abertas.
+O painel é público e lê os dados diretamente do Firebase. Configure as regras do Realtime Database para permitir somente as leituras públicas necessárias; não habilite gravações públicas. Os dados permitidos pelas regras poderão ser acessados por qualquer pessoa.

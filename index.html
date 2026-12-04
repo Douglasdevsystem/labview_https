@@ -8,23 +8,7 @@
   </head>
   <body>
     <div id="app">
-      <section id="login-screen" class="login-screen">
-        <form id="login-form" class="login-card">
-          <div class="brand-mark">L</div>
-          <p class="eyebrow">LABORATÓRIO DE INSTRUMENTAÇÃO</p>
-          <h1>Supervisório</h1>
-          <p class="login-copy">Entre para acompanhar os dados do motor em tempo real.</p>
-          <label for="username">Login</label>
-          <input id="username" name="username" autocomplete="username" required />
-          <label for="password">Senha</label>
-          <input id="password" name="password" type="password" autocomplete="current-password" required />
-          <p id="login-error" class="form-error" role="alert" hidden></p>
-          <button class="button button-primary login-submit" type="submit">Entrar no sistema</button>
-          <p class="login-footer">Acesso restrito · Monitoramento Firebase</p>
-        </form>
-      </section>
-
-      <div id="dashboard-shell" class="app-shell" hidden>
+      <div id="dashboard-shell" class="app-shell">
         <aside class="sidebar">
           <a class="brand" href="#" aria-label="Supervisório, início">
             <span class="brand-mark">L</span>
@@ -40,7 +24,6 @@
               <span id="connection-dot" class="connection-dot"></span>
               <div><strong id="connection-label">Conectando</strong><small>Firebase Realtime DB</small></div>
             </div>
-            <button id="logout-button" class="logout-button">↪ <span>Sair da conta</span></button>
           </div>
         </aside>
 
@@ -49,7 +32,7 @@
             <div class="breadcrumbs">Laboratório <span>/</span> <strong id="breadcrumb-current">Visão geral</strong></div>
             <div class="topbar-right">
               <span class="live-pill"><i></i> TEMPO REAL</span>
-              <span class="user-chip"><span class="avatar">Z</span><strong>zerorec</strong></span>
+              <span class="user-chip"><span class="avatar">P</span><strong>Público</strong></span>
             </div>
           </header>
 

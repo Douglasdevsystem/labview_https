@@ -3,75 +3,16 @@ import { database } from './firebase.js';
 import './style.css';
 
 const $ = (selector) => document.querySelector(selector);
-const loginScreen = $('#login-screen');
-const loginForm = $('#login-form');
-const loginError = $('#login-error');
 const appShell = $('#dashboard-shell');
 const dataMessage = $('#data-message');
 const historyBody = $('#history-body');
 const state = { records: [], mainsVoltage: 220, unsubscribe: null };
 const MAX_TREND_POINTS = 60;
 
-function showLogin() {
-  appShell.hidden = true;
-  loginScreen.hidden = false;
-}
-
 function showDashboard() {
-  loginScreen.hidden = true;
   appShell.hidden = false;
   startFirebaseListener();
 }
-
-async function checkSession() {
-  try {
-    const response = await fetch('/api/session', { credentials: 'same-origin' });
-    if (response.ok) showDashboard();
-    else showLogin();
-  } catch {
-    showLogin();
-  }
-}
-
-loginForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const submit = loginForm.querySelector('button[type="submit"]');
-  submit.disabled = true;
-  loginError.hidden = true;
-  try {
-    const response = await fetch('/api/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({
-        username: $('#username').value.trim(),
-        password: $('#password').value,
-      }),
-    });
-    if (!response.ok) {
-      const result = await response.json();
-      throw new Error(result.error || 'Não foi possível entrar.');
-    }
-    loginForm.reset();
-    showDashboard();
-  } catch (error) {
-    loginError.textContent = error.message || 'Falha ao conectar ao servidor.';
-    loginError.hidden = false;
-  } finally {
-    submit.disabled = false;
-  }
-});
-
-$('#logout-button').addEventListener('click', async () => {
-  try {
-    await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
-  } finally {
-    if (state.unsubscribe) state.unsubscribe();
-    state.unsubscribe = null;
-    state.records = [];
-    showLogin();
-  }
-});
 
 document.querySelectorAll('.nav-link').forEach((button) => {
   button.addEventListener('click', () => {
@@ -345,4 +286,4 @@ const resizeObserver = new ResizeObserver(drawTrendCharts);
 document.querySelectorAll('.chart-card canvas').forEach((canvas) => resizeObserver.observe(canvas));
 $('#dashboard-view').addEventListener('transitionend', drawTrendCharts);
 
-checkSession();
+showDashboard();
